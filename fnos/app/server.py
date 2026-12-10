@@ -32,15 +32,64 @@ STATE_FILE = os.path.join(VAR, "nas-folders.json")
 THUMB_DIR = os.path.join(VAR, "thumbs")
 # 导出落盘目录：优先用 fnOS 共享目录（用户能在「文件管理」里看到），
 # 共享目录不可用时回落到应用私有数据目录。
+EXPORT_CONF = os.path.join(VAR, "export-dir.txt")
+EXPORT_SRC = os.path.join(VAR, "export-dir.source")
+DEFAULT_EXPORT_CANDIDATES = (
+    "/vol1/1000/ssd0/OneFrame导出",
+    "/var/apps/oneframe/shares/exports",
+)
+
+
+def _read_export_conf():
+    try:
+        with open(EXPORT_CONF, encoding="utf-8") as f:
+            return (f.read() or "").strip()
+    except OSError:
+        return ""
+
+
+def _read_export_source():
+    try:
+        with open(EXPORT_SRC, encoding="utf-8") as f:
+            return (f.read() or "").strip() or "auto"
+    except OSError:
+        return "auto"
+
+
+def _write_export_source(src):
+    try:
+        with open(EXPORT_SRC, "w", encoding="utf-8") as f:
+            f.write(src or "")
+    except OSError:
+        pass
+
+
+def _write_export_conf(path):
+    try:
+        os.makedirs(os.path.dirname(EXPORT_CONF), exist_ok=True)
+        with open(EXPORT_CONF, "w", encoding="utf-8") as f:
+            f.write(path or "")
+        return True
+    except OSError:
+        return False
+
+
+def export_display(path):
+    """把 /volN/<uid>/<share>/rest 映射成用户在文件管理里看到的路径。"""
+    if not path:
+        return ""
+    parts = path.split("/")
+    if len(parts) >= 4 and parts[1].startswith("vol") and parts[2].isdigit():
+        share = parts[3]
+        rest = "/".join(parts[4:]).strip("/")
+        return "文件管理 → " + share + (("/" + rest) if rest else "")
+    return path
+
+
 def _resolve_export_dir():
-    # 目标目录必须是飞牛「文件管理」里真实可见的共享文件夹（/volN/<uid>/<share>/...）。
-    # @appshare 下的 data-share 不会出现在文件管理里，用户找不到。
-    for cand in (
-        os.environ.get("ONEFRAME_EXPORT_DIR") or "",
-        "/vol1/1000/ssd0/OneFrame导出",
-        "/var/apps/oneframe/shares/exports",
-        os.path.join(VAR, "exports"),
-    ):
+    """优先级：环境变量 → 用户自选（export-dir.txt）→ 默认共享目录 → 应用私有目录。"""
+    for cand in (os.environ.get("ONEFRAME_EXPORT_DIR") or "",
+                 _read_export_conf()) + DEFAULT_EXPORT_CANDIDATES + (os.path.join(VAR, "exports"),):
         if not cand:
             continue
         try:
@@ -216,6 +265,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.api_file()
         if p == "/api/nas/thumb":
             return self.api_thumb()
+        if p == "/api/exportdir":
+            return self.api_exportdir_get()
         if p.startswith("/api/export/"):
             return self.api_export_get(p[len("/api/export/"):])
         return super().do_GET()
@@ -226,12 +277,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self.api_add_folder()
         if p == "/api/export":
             return self.api_export_post()
+        if p == "/api/exportdir":
+            return self.api_exportdir_set()
         self._json({"ok": False, "error": "unknown endpoint"}, 404)
 
     def do_DELETE(self):
         p = urllib.parse.urlparse(self.path).path
         if p == "/api/nas/folders":
             return self.api_del_folder()
+        if p == "/api/exportdir":
+            return self.api_exportdir_reset()
         self._json({"ok": False, "error": "unknown endpoint"}, 404)
 
     def _body_json(self):
@@ -398,11 +453,53 @@ class Handler(SimpleHTTPRequestHandler):
                            "shared": ("/vol1/1000/ssd0" in EXPORT_DIR) or ("/var/apps/oneframe/shares/" in EXPORT_DIR)})
 
     def _pretty_export_path(self, fn):
-        if "/vol1/1000/ssd0" in EXPORT_DIR:
-            return "文件管理 → ssd0 → OneFrame导出/" + fn
-        if "/var/apps/oneframe/shares/" in EXPORT_DIR:
-            return "共享目录/oneframe/exports/" + fn
-        return EXPORT_DIR + "/" + fn
+        base = export_display(EXPORT_DIR)
+        return (base + "/" + fn) if base else (EXPORT_DIR + "/" + fn)
+
+    def api_exportdir_get(self):
+        return self._json({"ok": True, "dir": EXPORT_DIR,
+                           "displayPath": export_display(EXPORT_DIR),
+                           "source": _read_export_source() if _read_export_conf() else "default",
+                           "writable": os.access(EXPORT_DIR, os.W_OK)})
+
+    def api_exportdir_set(self):
+        global EXPORT_DIR
+        body = self._body_json()
+        if not body:
+            return self._json({"ok": False, "error": "参数读取失败"}, 400)
+        path = (body.get("path") or "").strip().rstrip("/")
+        if not path:
+            return self._json({"ok": False, "error": "缺少 path"}, 400)
+        if not any(path == r or path.startswith(r + "/") for r in ALLOWED_ROOTS):
+            return self._json({"ok": False, "error": "目录不在允许的存储空间内"}, 400)
+        if not os.path.isdir(path):
+            return self._json({"ok": False, "error": "目录不存在"}, 400)
+        # 实际写一张探测文件，确认应用有写权限
+        probe = os.path.join(path, ".oneframe-write-test")
+        try:
+            with open(probe, "wb") as f:
+                f.write(b"ok")
+            os.remove(probe)
+        except OSError as e:
+            return self._json({"ok": False,
+                               "error": "这个目录没有写权限（%s）。请在飞牛的选择框里重新选中它，"
+                                        "让它对本应用授权，或换一个目录。" % (e.strerror or e)}, 403)
+        if not _write_export_conf(path):
+            return self._json({"ok": False, "error": "配置保存失败"}, 500)
+        _write_export_source("user")
+        EXPORT_DIR = path
+        return self._json({"ok": True, "dir": EXPORT_DIR,
+                           "displayPath": export_display(EXPORT_DIR),
+                           "source": "user", "writable": True})
+
+    def api_exportdir_reset(self):
+        global EXPORT_DIR
+        _write_export_conf("")
+        _write_export_source("")
+        EXPORT_DIR = _resolve_export_dir()
+        return self._json({"ok": True, "dir": EXPORT_DIR,
+                           "displayPath": export_display(EXPORT_DIR),
+                           "source": "default", "writable": os.access(EXPORT_DIR, os.W_OK)})
 
     def api_export_get(self, fn):
         fn = os.path.basename(fn)
