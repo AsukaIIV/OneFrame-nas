@@ -1,0 +1,19 @@
+{
+    ".url": {
+        "oneframe.Application": {
+            "title": "OneFrame",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "http",
+            "port": "17310",
+            "url": "/",
+            "allUsers": false,
+            "control": {
+                "accessPerm": "editable",
+                "fullUrlPerm": "editable",
+                "portPerm": "readonly",
+                "pathPerm": "readonly"
+            }
+        }
+    }
+}
