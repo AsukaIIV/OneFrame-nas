@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+CMD_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "${CMD_DIR}/common.sh"
+
+start_app() {
+  if is_running; then log_msg "already running pid=$(cat "$PID_FILE")"; return 0; fi
+  rm -f "$PID_FILE"
+  [ -x "$PY" ] || { log_msg "python3 missing: $PY"; echo "启动失败：找不到 $PY" >&2; return 1; }
+  [ -f "$SERVER" ] || { log_msg "server.py missing: $SERVER"; echo "启动失败：缺少 server.py" >&2; return 1; }
+  log_msg "starting OneFrame on 0.0.0.0:${PORT}"
+  ONEFRAME_PORT="$PORT" nohup "$PY" -u "$SERVER" >> "$LOG_FILE" 2>&1 &
+  pid=$!
+  echo "$pid" > "$PID_FILE"
+  # 最多等 15 秒确认端口起来
+  i=0
+  while [ "$i" -lt 15 ]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      log_msg "process died during startup"
+      rm -f "$PID_FILE"; echo "启动失败：进程已退出，详见 $LOG_FILE" >&2; return 1
+    fi
+    if "$PY" - "$PORT" <<'PYEOF' 2>/dev/null
+import socket, sys
+s = socket.socket()
+s.settimeout(1)
+try:
+    s.connect(("127.0.0.1", int(sys.argv[1])))
+except Exception:
+    sys.exit(1)
+finally:
+    s.close()
+PYEOF
+    then log_msg "ready pid=$pid"; return 0; fi
+    sleep 1; i=$((i+1))
+  done
+  log_msg "startup timeout"
+  return 1
+}
+
+stop_app() {
+  if ! is_running; then rm -f "$PID_FILE"; log_msg "not running"; return 0; fi
+  pid=$(cat "$PID_FILE"); log_msg "stopping pid=$pid"
+  kill -TERM "$pid" 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 10 ] && kill -0 "$pid" 2>/dev/null; do sleep 1; i=$((i+1)); done
+  kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null || true
+  rm -f "$PID_FILE"; log_msg "stopped"; return 0
+}
+
+case "${1:-status}" in
+  start) start_app ;;
+  stop)  stop_app ;;
+  status)
+    if is_running; then log_msg "status: running pid=$(cat "$PID_FILE")"; exit 0; fi
+    exit 3 ;;
+  *) echo "Usage: $0 {start|stop|status}" >&2; exit 1 ;;
+esac
