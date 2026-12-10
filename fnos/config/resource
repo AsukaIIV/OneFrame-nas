@@ -7,10 +7,6 @@
       {
         "name": "oneframe",
         "permission": { "rw": ["oneframe"] }
-      },
-      {
-        "name": "oneframe/exports",
-        "permission": { "rw": ["oneframe"] }
       }
     ]
   },
