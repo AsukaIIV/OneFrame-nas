@@ -1,0 +1,10 @@
+{
+  "port-config": {
+    "protocol-file": "OneFrame.sc"
+  },
+  "api-scope": [
+    "trim.file.userAccess",
+    "trim.file.userAcl",
+    "trim.file.path"
+  ]
+}
