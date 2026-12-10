@@ -1,4 +1,40 @@
-﻿# OneFrame NAS Edition 🎨
+# OneFrame NAS Edition 🎨
+
+> ## 📦 本仓库新增：fnOS 原生应用包
+>
+> 这是 [IceyVanci/OneFrame-nas](https://github.com/IceyVanci/OneFrame-nas) 的 fork，在原项目之上新增了**飞牛 fnOS 原生应用**封装（`.fpk`），可直接装进飞牛 NAS，不再需要 Docker。
+>
+> **打包 / 维护：[AsukaIIV](https://github.com/AsukaIIV)** · 上游作者：IceyVanci · 许可：MIT
+>
+> ### 安装
+>
+> ```bash
+> # 下载 Releases 里的 oneframe-<version>-x86.fpk，然后：
+> sudo /usr/trim/bin/appcenter-cli install-fpk oneframe-<version>-x86.fpk
+> sudo /usr/trim/bin/appcenter-cli start oneframe
+> ```
+>
+> 装好后飞牛桌面会出现 **OneFrame** 图标，点开即用（端口 17310，复用 NAS 登录态）。
+>
+> ### 相对上游的增补
+>
+> | 能力 | 说明 |
+> |---|---|
+> | NAS 相册选图 | 选图时弹出面板，可从飞牛相册挑图；走飞牛开放 API 授权，目录 ACL 自动授予 |
+> | 拖拽上传区 | 面板顶部可直接拖入照片，也可点选本机文件 |
+> | 目录浏览器 | 面包屑、上级/首页、搜索、6 种排序、网格与列表双视图、分页 |
+> | 字体预热 | 修复 Canvas `fillText` 不触发 webfont 加载导致导出字体错误 |
+> | opentype 修正 | 上游向 opentype.js 传 `.woff2`（不被支持），这里改写为 `.ttf` |
+>
+> 以上均为**独立脚本注入**，未修改上游任何源码。打包工程与构建脚本见 [`fnos/`](fnos/)，本地一键构建：
+>
+> ```bash
+> cd fnos && chmod +x build.sh && ./build.sh
+> ```
+>
+> 详细说明（依赖、升级注意、已知限制）见 [fnos/README.md](fnos/README.md)。
+
+---
 
 一款简洁优雅的图片边框添加工具，为您的照片自动添加精美的底部边框，并智能显示相机 EXIF 信息。
 
