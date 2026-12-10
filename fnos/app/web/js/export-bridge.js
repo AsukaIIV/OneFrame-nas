@@ -263,5 +263,5 @@
 
   // 暴露给别处复用 / 排查用
   window.__ofShowSave = showOverlay;
-  window.__OF_BUILD = '1.8.1';
+  window.__OF_BUILD = '1.9.0';
 })();
