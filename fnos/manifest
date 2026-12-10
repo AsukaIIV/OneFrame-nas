@@ -1,5 +1,5 @@
 appname               = oneframe
-version               = 1.7.0
+version               = 1.8.1
 display_name          = OneFrame
 desc                  = 简洁优雅的图片边框工具：自动读取相机 EXIF，为照片加上带机型和拍摄参数的精致边框，支持 20 种排版样式，全部在本地浏览器完成，照片不上传。
 platform              = x86
