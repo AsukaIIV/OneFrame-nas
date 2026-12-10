@@ -2,6 +2,18 @@
   "port-config": {
     "protocol-file": "OneFrame.sc"
   },
+  "data-share": {
+    "shares": [
+      {
+        "name": "oneframe",
+        "permission": { "rw": ["oneframe"] }
+      },
+      {
+        "name": "oneframe/exports",
+        "permission": { "rw": ["oneframe"] }
+      }
+    ]
+  },
   "api-scope": [
     "trim.file.userAccess",
     "trim.file.userAcl",
