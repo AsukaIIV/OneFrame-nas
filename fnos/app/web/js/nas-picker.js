@@ -84,6 +84,8 @@ const apiSend = (u, method, body) => fetch(u, {
 
 async function initSdk() {
   try { sdk = new TrimApp(); sdkReady = true; } catch (e) { sdk = null; sdkReady = false; }
+  // 导出弹层需要复用同一个 TrimApp 实例（openFileManager 等）
+  window.__ofSdk = sdk;
   return sdk;
 }
 
