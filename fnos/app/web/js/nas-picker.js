@@ -174,6 +174,51 @@ const CSS = `
 .ofnas-busy{position:absolute;inset:0;background:rgba(255,255,255,.62);display:flex;align-items:center;
   justify-content:center;font-size:13px;color:#5b6272;border-radius:11px}
 .ofnas-loading{padding:36px;text-align:center;color:#98a0ae;font-size:13px}
+.ofnas-menu{display:none}
+.ofnas-drawer-mask{display:none}
+
+/* ---------------- 移动端 ---------------- */
+@media (max-width: 820px), (pointer: coarse) and (max-width: 1024px) {
+  .ofnas-mask{padding:0;align-items:stretch}
+  .ofnas-win{width:100%;height:100%;height:100dvh;border-radius:0;max-height:none}
+  .ofnas-hd{padding:12px 14px;position:sticky;top:0;background:#fff;z-index:6}
+  .ofnas-menu{display:inline-flex;align-items:center;justify-content:center;border:0;background:#f3f4f7;
+    width:34px;height:34px;border-radius:9px;font-size:16px;color:#4c5464;cursor:pointer;flex:none}
+  .ofnas-main{position:relative;flex-direction:column}
+  .ofnas-side{position:absolute;top:0;bottom:0;left:0;width:80%;max-width:320px;z-index:8;
+    transform:translateX(-102%);transition:transform .22s ease;box-shadow:8px 0 28px rgba(0,0,0,.16);height:100%}
+  .ofnas-side.open{transform:none}
+  .ofnas-drawer-mask{position:fixed;inset:0;background:rgba(10,12,18,.36);z-index:7;display:none}
+  .ofnas-drawer-mask.open{display:block}
+  .ofnas-bar{flex-wrap:wrap;gap:6px;padding:8px 12px}
+  .ofnas-crumbs{order:3;width:100%;flex:1 0 100%;font-size:12.5px;overflow-x:auto;white-space:nowrap;
+    -webkit-overflow-scrolling:touch;padding:2px 0}
+  .ofnas-search{order:4;flex:1 0 auto;width:auto;min-width:120px;height:34px;font-size:15px}
+  .ofnas-sel{order:5;height:34px;font-size:13px}
+  .ofnas-icobtn{width:34px;height:34px;font-size:15px}
+  .ofnas-body{padding:10px 12px 92px}
+  .ofnas-drop{padding:12px;gap:10px;margin-bottom:12px}
+  .ofnas-drop .ico{width:34px;height:34px;font-size:16px;border-radius:9px}
+  .ofnas-drop .t1{font-size:13px}
+  .ofnas-drop .t2{font-size:11.5px;line-height:1.4}
+  .ofnas-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+  .ofnas-card .meta{padding:5px 6px 7px}
+  .ofnas-card .n{font-size:11px}
+  .ofnas-card .s{font-size:10px}
+  .ofnas-folders{gap:6px}
+  .ofnas-folder{max-width:100%;padding:9px 12px;font-size:13px}
+  .ofnas-row{padding:8px 10px;gap:10px}
+  .ofnas-row .thumb,.ofnas-row .ico{width:38px;height:38px}
+  .ofnas-ft{padding:10px 12px;gap:8px;position:sticky;bottom:0;background:#fff;z-index:6;
+    padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  .ofnas-ft .st{display:none}
+  .ofnas-btn{flex:1;padding:11px 14px;font-size:14px;text-align:center}
+  .ofnas-empty{padding:36px 12px;font-size:13px}
+}
+@media (max-width: 420px) {
+  .ofnas-grid{grid-template-columns:repeat(3,1fr)}
+  .ofnas-card .s{display:none}
+}
 .ofnas-drop{border:1.5px dashed #c9d3e6;border-radius:12px;background:#fff;padding:16px;margin-bottom:16px;
   display:flex;align-items:center;gap:14px;cursor:pointer;transition:border-color .15s,background .15s}
 .ofnas-drop:hover{border-color:#2b62f5;background:#f8faff}
@@ -210,9 +255,14 @@ function openChooser(input) {
 
   const win = h('div', { class: 'ofnas-win' });
 
+  // 抽屉遮罩（移动端）
+  const drawerMask = h('div', { class: 'ofnas-drawer-mask' });
+
   // 头部
   const cnt = h('span', { class: 'cnt' });
+  const menuBtn = h('button', { class: 'ofnas-menu', title: '目录' }, '☰');
   const hd = h('div', { class: 'ofnas-hd' },
+    menuBtn,
     h('span', { class: 't', text: '选择照片' }),
     cnt,
     h('button', { class: 'ofnas-x', title: '关闭 (Esc)', onclick: closeModal }, '✕'),
@@ -249,7 +299,19 @@ function openChooser(input) {
   const body = h('div', { class: 'ofnas-body' });
   const right = h('div', { class: 'ofnas-right' }, bar, body);
   const main = h('div', { class: 'ofnas-main' }, side, right);
+  win.appendChild(drawerMask);
   win.appendChild(main);
+
+  const closeDrawer = () => { side.classList.remove('open'); drawerMask.classList.remove('open'); };
+  const openDrawer = () => { side.classList.add('open'); drawerMask.classList.add('open'); };
+  menuBtn.addEventListener('click', () => {
+    side.classList.contains('open') ? closeDrawer() : openDrawer();
+  });
+  drawerMask.addEventListener('click', closeDrawer);
+  side.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t && (t.closest('.ofnas-root') || t.closest('.ofnas-add'))) setTimeout(closeDrawer, 60);
+  });
 
   // 底部
   const st = h('span', { class: 'st' });
