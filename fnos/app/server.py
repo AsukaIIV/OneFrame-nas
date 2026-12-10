@@ -30,7 +30,27 @@ VAR = os.environ.get("TRIM_PKGVAR") or os.path.join(BASE, "..", "var")
 VAR = os.path.abspath(VAR)
 STATE_FILE = os.path.join(VAR, "nas-folders.json")
 THUMB_DIR = os.path.join(VAR, "thumbs")
-EXPORT_DIR = os.path.join(VAR, "exports")
+# 导出落盘目录：优先用 fnOS 共享目录（用户能在「文件管理」里看到），
+# 共享目录不可用时回落到应用私有数据目录。
+def _resolve_export_dir():
+    for cand in (
+        os.environ.get("ONEFRAME_EXPORT_DIR") or "",
+        "/var/apps/oneframe/shares/exports",
+        "/vol1/@appshare/oneframe/exports",
+        os.path.join(VAR, "exports"),
+    ):
+        if not cand:
+            continue
+        try:
+            os.makedirs(cand, exist_ok=True)
+            if os.access(cand, os.W_OK):
+                return cand
+        except OSError:
+            continue
+    return os.path.join(VAR, "exports")
+
+
+EXPORT_DIR = _resolve_export_dir()
 EXPORT_MAX = 40 * 1024 * 1024  # 40MB
 
 ALLOWED_ROOTS = tuple(
@@ -366,7 +386,10 @@ class Handler(SimpleHTTPRequestHandler):
         except OSError:
             pass
         return self._json({"ok": True, "url": "/api/export/" + fn,
-                           "name": name, "size": len(body)})
+                           "name": name, "size": len(body),
+                           "path": path, "dir": EXPORT_DIR,
+                           "displayPath": "共享目录/oneframe/exports/" + fn,
+                           "shared": ("/var/apps/oneframe/shares/" in EXPORT_DIR) or ("@appshare/oneframe" in EXPORT_DIR)})
 
     def api_export_get(self, fn):
         fn = os.path.basename(fn)
@@ -408,6 +431,10 @@ class Handler(SimpleHTTPRequestHandler):
         elif path.startswith(("/js/nas-picker", "/js/font-warmup", "/js/export-bridge", "/sdk/")):
             # 自有扩展脚本必须即时生效，不能吃浏览器缓存
             self.send_header("Cache-Control", "no-cache, must-revalidate")
+        elif path.endswith((".html", ".htm")) or path in ("/", ""):
+            # 页面必须即时生效：手机 WebView 会长期缓存 HTML，导致新脚本加载不到
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
         elif path.endswith(ASSET_EXT):
             self.send_header("Cache-Control", "public, max-age=3600")
         super().end_headers()
