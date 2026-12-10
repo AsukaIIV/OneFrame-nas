@@ -33,10 +33,12 @@ THUMB_DIR = os.path.join(VAR, "thumbs")
 # 导出落盘目录：优先用 fnOS 共享目录（用户能在「文件管理」里看到），
 # 共享目录不可用时回落到应用私有数据目录。
 def _resolve_export_dir():
+    # 目标目录必须是飞牛「文件管理」里真实可见的共享文件夹（/volN/<uid>/<share>/...）。
+    # @appshare 下的 data-share 不会出现在文件管理里，用户找不到。
     for cand in (
         os.environ.get("ONEFRAME_EXPORT_DIR") or "",
+        "/vol1/1000/ssd0/OneFrame导出",
         "/var/apps/oneframe/shares/exports",
-        "/vol1/@appshare/oneframe/exports",
         os.path.join(VAR, "exports"),
     ):
         if not cand:
@@ -375,6 +377,10 @@ class Handler(SimpleHTTPRequestHandler):
             tmp = path + ".tmp"
             with open(tmp, "wb") as f:
                 f.write(body)
+            try:
+                os.chmod(tmp, 0o664)   # 组 Users 可读，用户在文件管理里能取
+            except OSError:
+                pass
             os.replace(tmp, path)
         # 顺手清理 3 天前的旧导图
         try:
@@ -388,8 +394,15 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json({"ok": True, "url": "/api/export/" + fn,
                            "name": name, "size": len(body),
                            "path": path, "dir": EXPORT_DIR,
-                           "displayPath": "共享目录/oneframe/exports/" + fn,
-                           "shared": ("/var/apps/oneframe/shares/" in EXPORT_DIR) or ("@appshare/oneframe" in EXPORT_DIR)})
+                           "displayPath": self._pretty_export_path(fn),
+                           "shared": ("/vol1/1000/ssd0" in EXPORT_DIR) or ("/var/apps/oneframe/shares/" in EXPORT_DIR)})
+
+    def _pretty_export_path(self, fn):
+        if "/vol1/1000/ssd0" in EXPORT_DIR:
+            return "文件管理 → ssd0 → OneFrame导出/" + fn
+        if "/var/apps/oneframe/shares/" in EXPORT_DIR:
+            return "共享目录/oneframe/exports/" + fn
+        return EXPORT_DIR + "/" + fn
 
     def api_export_get(self, fn):
         fn = os.path.basename(fn)
