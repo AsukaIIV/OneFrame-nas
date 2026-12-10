@@ -35,13 +35,19 @@
   }
 
   /* ---------------- 环境判断 ---------------- */
-  function isMobile() {
+  /* 只有"明确是桌面浏览器"才走原生下载；
+   * 其余一律接管 —— 飞牛 App 的 WebView UA 不一定带 Android/iPhone 标记，
+   * 用白名单判断比黑名单安全得多。 */
+  function looksLikeDesktop() {
     var ua = navigator.userAgent || '';
-    if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua)) return true;
+    if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS|Windows Phone/i.test(ua)) return false;
+    if (/wv\)|; wv|\(WebView\)/i.test(ua)) return false;      // 内嵌 WebView 标记
+    var desk = /Windows NT|Macintosh|X11|CrOS/i.test(ua);
+    if (!desk) return false;
     try {
-      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerWidth < 900) return true;
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return false;  // 触屏设备
     } catch (e) {}
-    return false;
+    return true;
   }
 
   function inHost() {
@@ -62,6 +68,9 @@
     'background:rgba(255,255,255,.12);color:#fff;font-size:14px;cursor:pointer;text-align:center}',
     '.ofsave-btn:active{background:rgba(255,255,255,.24)}',
     '.ofsave-btn.pri{background:#2b62f5;border-color:#2b62f5}',
+    '.ofsave-path{color:rgba(255,255,255,.72);font-size:11.5px;text-align:center;margin:6px 0 12px;',
+    'padding:6px 10px;background:rgba(255,255,255,.08);border-radius:7px;max-width:92vw;',
+    'word-break:break-all;line-height:1.5}',
     '.ofsave-x{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;width:36px;height:36px;',
     'border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:17px;cursor:pointer}',
   ].join('');
@@ -79,7 +88,7 @@
     overlay = null;
   }
 
-  function showOverlay(blob, filename, remoteUrl) {
+  function showOverlay(blob, filename, remoteUrl, info) {
     ensureCss();
     closeOverlay();
 
@@ -119,6 +128,27 @@
           files: [new File([blob], filename, { type: blob.type || 'image/jpeg' })],
           title: filename,
         }).catch(function () {});
+      });
+    }
+
+    // 已在服务端落盘：给出路径 + 打开文件管理（飞牛 SDK）
+    if (remoteUrl && info && info.path) {
+      var pathBar = document.createElement('div');
+      pathBar.className = 'ofsave-path';
+      pathBar.textContent = '已存到 NAS：' + (info.displayPath || info.path);
+      overlay.appendChild(pathBar);
+
+      btn('打开文件管理', '', function () {
+        try {
+          if (window.__ofSdk && window.__ofSdk.openFileManager) {
+            window.__ofSdk.openFileManager(info.dir || info.path).catch(function () {});
+            return;
+          }
+        } catch (e) {}
+        // 没有 SDK：退回浏览器直链
+        var abs = new URL(remoteUrl, location.origin).href;
+        var w = window.open(abs, '_blank');
+        if (!w) location.href = abs;
       });
     }
 
@@ -194,10 +224,10 @@
       headers: { 'Content-Type': blob.type || 'image/jpeg' },
       body: blob,
     }).then(function (r) { return r.json(); }).then(function (d) {
-      if (d && d.ok) showOverlay(blob, filename, d.url);
-      else showOverlay(blob, filename, null);
+      if (d && d.ok) showOverlay(blob, filename, d.url, d);
+      else showOverlay(blob, filename, null, null);
     }).catch(function () {
-      showOverlay(blob, filename, null);
+      showOverlay(blob, filename, null, null);
     });
   }
 
@@ -209,7 +239,7 @@
         var href = this.getAttribute('href') || '';
         var dl = this.getAttribute('download');
         var blob = blobMap[href];
-        if (dl && blob && isMobile()) {
+        if (dl && blob && !looksLikeDesktop()) {
           handleBlobDownload(blob, dl);
           return;   // 不触发原生下载
         }
@@ -231,6 +261,7 @@
     if (tries > 40) clearInterval(iv);
   }, 200);
 
-  // 暴露给别处复用
+  // 暴露给别处复用 / 排查用
   window.__ofShowSave = showOverlay;
+  window.__OF_BUILD = '1.8.1';
 })();
