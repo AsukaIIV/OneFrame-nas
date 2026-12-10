@@ -3,11 +3,101 @@ set -eu
 CMD_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "${CMD_DIR}/common.sh"
 
+# 导出目录：root 侧兜底（只在没配置时选一次，之后尊重用户自选）
+APP_USER=$(stat -c %U "$APP_DEST" 2>/dev/null || echo oneframe)
+APP_GROUP=$(stat -c %G "$APP_DEST" 2>/dev/null || echo oneframe)
+EXPORT_CONF="${PKG_VAR}/export-dir.txt"
+EXPORT_SRC="${PKG_VAR}/export-dir.source"
+
+as_app() {
+  if [ -x /usr/sbin/runuser ]; then /usr/sbin/runuser -u "$APP_USER" -- "$@";
+  elif [ -x /usr/bin/runuser ]; then /usr/bin/runuser -u "$APP_USER" -- "$@";
+  else /bin/su -s /bin/sh -c "$*" "$APP_USER"; fi
+}
+
+save_export_conf() {  # save_export_conf <path> <auto|user>
+  printf '%s\n' "$1" > "$EXPORT_CONF" 2>/dev/null || true
+  printf '%s\n' "$2" > "$EXPORT_SRC" 2>/dev/null || true
+}
+
+fix_export_perms() {
+  d=$1
+  [ -n "$d" ] || return 0
+  case "$d" in /vol*/[0-9]*/*) ;; *) return 0 ;; esac
+  # 从 /volN/<uid> 开始逐级补「穿越」权限（o+x），不动 /volN 本身
+  base=$(echo "$d" | cut -d/ -f1-3)
+  rest=${d#"$base"}
+  p=$base
+  [ -d "$p" ] && chmod o+x "$p" 2>/dev/null || true
+  for seg in $(echo "$rest" | tr '/' ' '); do
+    p="$p/$seg"
+    [ -d "$p" ] && chmod o+x "$p" 2>/dev/null || true
+  done
+  # 我们自己建的目录才改属主，不碰用户原有文件夹
+  case "$d" in
+    */OneFrame导出)
+      chown "$APP_USER" "$d" 2>/dev/null || true
+      chgrp "$(stat -c %G "$(dirname "$d")" 2>/dev/null || echo "$APP_GROUP")" "$d" 2>/dev/null || true
+      chmod 2775 "$d" 2>/dev/null || true
+      ;;
+  esac
+}
+
+pick_export_dir() {
+  if [ "$(id -u)" -ne 0 ]; then
+    log_msg "export dir: 非 root，跳过自动选择（由用户在应用内自己选）"
+    return 0
+  fi
+  # 1) 已配置（用户自选或上次自动选的）
+  if [ -s "$EXPORT_CONF" ]; then
+    d=$(cat "$EXPORT_CONF" 2>/dev/null || true)
+    if [ -n "$d" ] && [ -d "$d" ]; then fix_export_perms "$d"; return 0; fi
+  fi
+  # 2) 旧默认位置（本机沿用），父共享存在且应用可写
+  legacy="/vol1/1000/ssd0/OneFrame导出"
+  if [ -d "$(dirname "$legacy")" ]; then
+    mkdir -p "$legacy" 2>/dev/null || true
+    fix_export_perms "$legacy"
+    if as_app test -w "$legacy" 2>/dev/null; then
+      save_export_conf "$legacy" auto
+      log_msg "export dir (legacy): $legacy"; return 0
+    fi
+    log_msg "export dir: legacy 目录应用不可写，转自动选择"
+  fi
+  # 3) 自动挑一个真实共享文件夹（取剩余空间最大的）
+  best=""
+  for conf in /etc/samba/users/*.share.conf; do
+    [ -f "$conf" ] || continue
+    awk -F'=' '/^[[:space:]]*path[[:space:]]*=/{gsub(/[[:space:]]/,"",$2); print $2}' "$conf" 2>/dev/null |
+    while read -r sp; do
+      case "$sp" in /vol*/[0-9]*/*) [ -d "$sp" ] && echo "$sp" ;; esac
+    done
+  done > /tmp/.of_shares.$$ 2>/dev/null || true
+  while read -r sp; do
+    cand="$sp/OneFrame导出"
+    mkdir -p "$cand" 2>/dev/null || continue
+    fix_export_perms "$cand"
+    as_app test -w "$cand" 2>/dev/null || continue
+    free=$(df -Pk "$cand" 2>/dev/null | awk 'NR==2{print $4}')
+    if [ -n "$best" ]; then
+      [ "${free:-0}" -gt "${best_free:-0}" ] && { best="$cand"; best_free="$free"; }
+    else best="$cand"; best_free="${free:-0}"; fi
+  done < /tmp/.of_shares.$$
+  rm -f /tmp/.of_shares.$$
+  if [ -n "$best" ]; then
+    save_export_conf "$best" auto
+    log_msg "export dir (auto): $best"; return 0
+  fi
+  log_msg "export dir: 自动选择失败，交给应用回落到私有目录"
+  return 0
+}
+
 start_app() {
   if is_running; then log_msg "already running pid=$(cat "$PID_FILE")"; return 0; fi
   rm -f "$PID_FILE"
   [ -x "$PY" ] || { log_msg "python3 missing: $PY"; echo "启动失败：找不到 $PY" >&2; return 1; }
   [ -f "$SERVER" ] || { log_msg "server.py missing: $SERVER"; echo "启动失败：缺少 server.py" >&2; return 1; }
+  pick_export_dir
   log_msg "starting OneFrame on 0.0.0.0:${PORT}"
   ONEFRAME_PORT="$PORT" nohup "$PY" -u "$SERVER" >> "$LOG_FILE" 2>&1 &
   pid=$!
