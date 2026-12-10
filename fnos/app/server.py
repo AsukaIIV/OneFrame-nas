@@ -30,6 +30,8 @@ VAR = os.environ.get("TRIM_PKGVAR") or os.path.join(BASE, "..", "var")
 VAR = os.path.abspath(VAR)
 STATE_FILE = os.path.join(VAR, "nas-folders.json")
 THUMB_DIR = os.path.join(VAR, "thumbs")
+EXPORT_DIR = os.path.join(VAR, "exports")
+EXPORT_MAX = 40 * 1024 * 1024  # 40MB
 
 ALLOWED_ROOTS = tuple(
     p for p in (os.environ.get("ONEFRAME_ROOTS") or "/vol1:/vol2:/vol3:/vol4").split(":")
@@ -192,12 +194,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self.api_file()
         if p == "/api/nas/thumb":
             return self.api_thumb()
+        if p.startswith("/api/export/"):
+            return self.api_export_get(p[len("/api/export/"):])
         return super().do_GET()
 
     def do_POST(self):
         p = urllib.parse.urlparse(self.path).path
         if p == "/api/nas/folders":
             return self.api_add_folder()
+        if p == "/api/export":
+            return self.api_export_post()
         self._json({"ok": False, "error": "unknown endpoint"}, 404)
 
     def do_DELETE(self):
@@ -313,6 +319,69 @@ class Handler(SimpleHTTPRequestHandler):
         }.get(ext, "application/octet-stream")
         return self._send_file(real, ctype, cache="private, max-age=60")
 
+    # ---------------- 导出落盘（移动端 WebView 无法下载 blob） ----------------
+
+    def api_export_post(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if n <= 0:
+            return self._json({"ok": False, "error": "空内容"}, 400)
+        if n > EXPORT_MAX:
+            return self._json({"ok": False, "error": "图片过大"}, 413)
+
+        name = (self._q("name") or "oneframe.jpg").strip()
+        name = os.path.basename(name.replace("\\", "/")) or "oneframe.jpg"
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            ext = ".jpg"
+
+        body = b""
+        while len(body) < n:
+            chunk = self.rfile.read(min(1024 * 1024, n - len(body)))
+            if not chunk:
+                break
+            body += chunk
+        if not body:
+            return self._json({"ok": False, "error": "读取失败"}, 400)
+
+        import hashlib
+        digest = hashlib.sha1(body).hexdigest()[:16]
+        os.makedirs(EXPORT_DIR, exist_ok=True)
+        fn = digest + ext
+        path = os.path.join(EXPORT_DIR, fn)
+        if not os.path.isfile(path):
+            tmp = path + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(body)
+            os.replace(tmp, path)
+        # 顺手清理 3 天前的旧导图
+        try:
+            cutoff = time.time() - 3 * 86400
+            for f in os.listdir(EXPORT_DIR):
+                fp = os.path.join(EXPORT_DIR, f)
+                if os.path.isfile(fp) and os.path.getmtime(fp) < cutoff:
+                    os.remove(fp)
+        except OSError:
+            pass
+        return self._json({"ok": True, "url": "/api/export/" + fn,
+                           "name": name, "size": len(body)})
+
+    def api_export_get(self, fn):
+        fn = os.path.basename(fn)
+        if not fn or fn.startswith("."):
+            return self._json({"ok": False, "error": "not found"}, 404)
+        path = os.path.join(EXPORT_DIR, fn)
+        if not os.path.isfile(path):
+            return self._json({"ok": False, "error": "已过期或不存在"}, 404)
+        ext = os.path.splitext(fn)[1].lower()
+        ctype = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                 ".png": "image/png", ".webp": "image/webp"}.get(ext, "application/octet-stream")
+        # inline：让 WebView 直接显示，用户可长按保存
+        return self._send_file(path, ctype, cache="private, max-age=600",
+                               extra={"Content-Disposition": "inline"})
+
     def api_thumb(self):
         path = self._q("path") or ""
         try:
@@ -336,7 +405,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path.endswith(FONT_EXT):
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
-        elif path.startswith(("/js/nas-picker", "/js/font-warmup", "/sdk/")):
+        elif path.startswith(("/js/nas-picker", "/js/font-warmup", "/js/export-bridge", "/sdk/")):
             # 自有扩展脚本必须即时生效，不能吃浏览器缓存
             self.send_header("Cache-Control", "no-cache, must-revalidate")
         elif path.endswith(ASSET_EXT):
