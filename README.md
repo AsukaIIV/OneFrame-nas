@@ -9,12 +9,17 @@
 > ### 安装
 >
 > ```bash
-> # 下载 Releases 里的 oneframe-<version>-x86.fpk，然后：
-> sudo /usr/trim/bin/appcenter-cli install-fpk oneframe-<version>-x86.fpk
+> # 下载 Releases 里的 oneframe-<version>-x86.fpk，然后（端口用向导参数传）：
+> printf 'wizard_port=17310\n' > env.txt
+> sudo /usr/trim/bin/appcenter-cli install-fpk oneframe-<version>-x86.fpk -e env.txt
 > sudo /usr/trim/bin/appcenter-cli start oneframe
 > ```
 >
-> 装好后飞牛桌面会出现 **OneFrame** 图标，点开即用（端口 17310，复用 NAS 登录态）。
+> 也可以在飞牛「应用中心 → 手动安装」里直接选 fpk，向导里填端口。
+>
+> 装好后飞牛桌面会出现 **OneFrame** 图标，点开即用（复用 NAS 登录态）。**第一次打开请点右下角 ⚙ 选一个导出目录**，否则导出的图会落在应用私有目录、文件管理里看不到。
+>
+> 完整安装 / 升级 / 端口 / 导出目录说明见下方 **安装（飞牛 fnOS 原生应用）** 章节。
 >
 > ### 相对上游的增补
 >
@@ -124,13 +129,85 @@ Apple、Canon、DJI、Fujifilm、Google、GoPro、Hasselblad、Leica、Lumix、N
 
 ---
 
-## 🚀 部署
+## 🚀 安装（飞牛 fnOS 原生应用）
+
+> 这是本仓库的主推安装方式：把 OneFrame 作为**飞牛 fnOS 原生应用**装进 NAS，不依赖 Docker，桌面双击即用，照片全程留在本机。
 
 ### 环境要求
-- **Cloudflare Pages 方式**：仅需 GitHub 账号（浏览器操作，免费）
-- **Docker 方式**：Docker + Docker Compose
 
-### 方式一：Cloudflare Pages（推荐 · 免费静态托管）
+- 飞牛 fnOS **1.2.1200 及以上**（安装向导里的端口变量需要此版本）
+- **x86_64** 机型（当前只出 x86 包）
+- 安装包从 [Releases](https://github.com/AsukaIIV/OneFrame-nas/releases) 下载：`oneframe-<version>-x86.fpk`
+
+### 方式一：应用中心手动安装
+
+1. 在 Releases 页面下载最新的 `oneframe-<version>-x86.fpk`
+2. 打开飞牛桌面 → **应用中心** → **手动安装**，选择该 `.fpk`
+3. 向导里填写**服务端口**（默认 `17310`，被占用就换一个）
+4. 安装完成后桌面出现 **OneFrame** 图标，点开即用
+
+### 方式二：命令行安装
+
+```bash
+# 向导参数用环境变量文件传（wizard_port 就是安装向导里的「服务端口」）
+printf 'wizard_port=17310\n' > env.txt
+
+sudo /usr/trim/bin/appcenter-cli install-fpk oneframe-1.10.0-x86.fpk -e env.txt
+sudo /usr/trim/bin/appcenter-cli start oneframe
+```
+
+> ⚠️ `install-fpk` **不支持覆盖升级**：同一个 `appname` 已安装时只会回「已安装」，即使先 `stop` 也一样。
+
+### 升级到新版本
+
+```bash
+sudo /usr/trim/bin/appcenter-cli stop oneframe
+sudo /usr/trim/bin/appcenter-cli uninstall oneframe
+sudo /usr/trim/bin/appcenter-cli install-fpk oneframe-<new-version>-x86.fpk -e env.txt
+```
+
+本应用没有服务端状态，卸载重装不会丢配置；但**导出目录的「用户自选」设置需要重新选一次**。
+
+### 装完第一件事：指定导出位置
+
+应用右下角有 **⚙ 导出设置**：
+
+- **选择文件夹** —— 弹出飞牛原生目录选择框，选一个 `文件管理` 里能看到的共享文件夹（如 `hdd0`、`ssd0`）；选完飞牛会给本应用写权限，之后导出的图片就存在那里
+- 面板里会显示真实路径（`文件管理 → hdd0/xxx`）、来源和是否可写
+- **恢复默认** 一键回到默认目录
+- 如果一直不选，导出会落到应用私有目录，**文件管理里看不到**——第一次进应用会自动弹面板提醒
+
+### 端口
+
+- 安装向导里填，默认 `17310`
+- 装好后可在 **应用中心 → OneFrame → 设置** 里修改，应用会用新端口重启
+- 桌面入口端口跟着向导值走，不用手改 `app/ui/config`
+
+### 卸载
+
+应用中心点卸载即可。共享目录 `oneframe` 里的内容与导出目录里的图片不会被删除。
+
+### 已知限制
+
+- 安装包**未签名**（`fnpack build --nosign`），可自行安装，但提交不了飞牛官方应用商店
+- 只提供 **x86** 包，ARM 机型装不了
+- 应用生命周期脚本以应用用户身份运行（非 root），因此不能自动修改系统目录权限——导出目录的权限靠飞牛在用户选目录时授权
+
+### 打包（自己构建 .fpk）
+
+```bash
+cd fnos && chmod +x build.sh && ./build.sh
+```
+
+依赖、构建细节与踩坑记录见 [fnos/README.md](fnos/README.md)。
+
+---
+
+### 附：上游的其它部署方式（非 fnOS）
+
+以下为上游项目原有的部署方式，仍可用，适合没有飞牛 NAS 的场景。
+
+#### Cloudflare Pages（免费静态托管）
 
 1. Fork 本仓库到你的 GitHub 账号
 2. 登录 [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**
@@ -140,54 +217,32 @@ Apple、Canon、DJI、Fujifilm、Google、GoPro、Hasselblad、Leica、Lumix、N
 4. 点击 **Save and Deploy**
 5. 部署完成后会分配 `*.pages.dev` 域名，可在 **Custom domains** 中修改子域名或绑定自定义域名
 
-### 方式二：Docker Compose（NAS 部署）
+#### Docker Compose
 
 ```bash
-# 克隆项目
 git clone https://github.com/IceyVanci/OneFrame-nas.git
 cd OneFrame-nas
-
-# 构建并启动（后台运行）
 docker compose up --build -d
 ```
 
-### 方式三：使用预编译镜像（无需构建）
+#### 预编译镜像（无需构建）
 
-从 [GitHub Releases](https://github.com/IceyVanci/OneFrame-nas/releases) 下载预编译镜像文件，无需本地构建：
+从 [上游 Releases](https://github.com/IceyVanci/OneFrame-nas/releases) 下载镜像文件：
 
-> 注意：Releases 中的 tar 为各版本发布时的构建产物，**可能落后于仓库最新代码**；需要最新功能请使用方式一/方式二从源码部署。
+> 注意：Releases 中的 tar 为各版本发布时的构建产物，**可能落后于仓库最新代码**。
 
 ```bash
-# 下载镜像文件（在 Release 页面下载 .tar 文件）
-# 导入镜像
 docker load -i oneframe-web-v1.2.6-nas.tar
-
-# 运行容器
 docker run -d -p 8888:80 --name oneframe-web --restart unless-stopped oneframe-nas-oneframe:latest
 ```
 
-### 访问（Docker）
-
-在局域网内任何设备的浏览器中访问：
-
-```
-http://<NAS的IP地址>:8888
-```
-
-### 常用管理命令
+访问 `http://<NAS的IP地址>:8888`。
 
 ```bash
-# 查看容器状态
-docker compose ps
-
-# 查看日志
-docker compose logs -f
-
-# 停止服务
-docker compose down
-
-# 重新构建并启动（代码更新后）
-docker compose up --build -d
+docker compose ps          # 容器状态
+docker compose logs -f     # 日志
+docker compose down        # 停止
+docker compose up --build -d   # 重新构建并启动
 ```
 
 ---
@@ -218,7 +273,11 @@ docker compose up --build -d
 ## ⚙️ 配置说明
 
 ### 端口配置
-默认端口为 `8888`，可在 `docker-compose.yml` 中修改：
+
+**fnOS 原生应用**：端口在安装向导里填（默认 `17310`），装好后可在「应用中心 → OneFrame → 设置」里修改，桌面入口端口会跟着走。
+
+**Docker / 上游方式**：默认 `8888`，改 `docker-compose.yml`：
+
 ```yaml
 ports:
   - "8888:80"  # 修改左侧数字即可
